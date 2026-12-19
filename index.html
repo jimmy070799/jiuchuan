@@ -260,6 +260,10 @@ body.touch #tc { display: block; }
 body[data-mode="battle"] #tc-pad, body[data-mode="title"] #tc-pad, body[data-mode="battle"] #tc-menu, body[data-mode="title"] #tc-menu { display: none; }
 body[data-mode="battle"] #tc-a { bottom: auto; top: 40%; right: 10px; width: 54px; height: 54px; }
 body[data-mode="battle"] #tc-b { bottom: auto; top: calc(40% + 64px); right: 14px; width: 46px; height: 46px; }
+#tc-rl, #tc-rr { top: 54px; width: 44px; height: 44px; font-size: 22px; background: rgba(16,13,11,.75); border: 1px solid var(--gold-dim); }
+#tc-rl { right: calc(max(14px, env(safe-area-inset-right)) + 104px); }
+#tc-rr { right: calc(max(14px, env(safe-area-inset-right)) + 52px); }
+body[data-mode="battle"] #tc-rl, body[data-mode="title"] #tc-rl, body[data-mode="battle"] #tc-rr, body[data-mode="title"] #tc-rr, body.talking #tc-rl, body.talking #tc-rr { display: none; }
 body.talking #tc-pad, body.talking #tc-menu { display: none; }
 body.talking #tc-a { bottom: calc(150px + var(--safe-b)); }
 body.talking #tc-b { bottom: calc(156px + var(--safe-b)); }
@@ -305,7 +309,7 @@ body.portrait #choices { bottom: calc(8.6em + var(--safe-b)); }
   <div id="choices" class="panel hidden"></div>
   <div id="menu" class="scroll hidden"></div>
   <div id="shop" class="scroll hidden"></div>
-  <div id="tc"><div id="tc-pad"><div id="tc-knob"></div></div><div id="tc-a" class="tcb">A</div><div id="tc-b" class="tcb">B</div><div id="tc-menu" class="tcb">☰</div></div>
+  <div id="tc"><div id="tc-pad"><div id="tc-knob"></div></div><div id="tc-a" class="tcb">A</div><div id="tc-b" class="tcb">B</div><div id="tc-menu" class="tcb">☰</div><div id="tc-rl" class="tcb" aria-label="Turn camera left">⟲</div><div id="tc-rr" class="tcb" aria-label="Turn camera right">⟳</div></div>
   <div id="wipe"></div>
   <div id="chapter" class="hidden"></div>
   <div id="title" class="hidden"></div>

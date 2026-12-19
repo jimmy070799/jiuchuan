@@ -1,3 +1,4 @@
+import { IN } from './input.js';
 // Exploration: builds a map scene, moves the hero, NPCs, chests, exits, encounters.
 import * as THREE from 'three';
 import { mesh, canvasTex, refreshScene, GFX } from './gfx.js';
@@ -505,8 +506,10 @@ export class Field {
       const port = GFX.w / GFX.h < 1;
       const off = this.def.world ? new THREE.Vector3(0, 15, 12.5) : new THREE.Vector3(0, 13, 8.5);
       if (port) off.multiplyScalar(1.3);
+      const Y = new THREE.Vector3(0, 1, 0);
+      off.multiplyScalar(IN.cam.zoom).applyAxisAngle(Y, IN.cam.yaw);
       const want = h.position.clone().add(off);
-      const look = h.position.clone().add(new THREE.Vector3(0, 0.9, this.def.world ? -1.5 : -0.6));
+      const look = h.position.clone().add(new THREE.Vector3(0, 0.9, this.def.world ? -1.5 : -0.6).applyAxisAngle(Y, IN.cam.yaw));
       if (this.camSnap) { this.camera.position.copy(want); this.camLook = look.clone(); this.camSnap = false; }
       this.camera.position.lerp(want, Math.min(1, dt * 5));
       this.camLook.lerp(look, Math.min(1, dt * 6));

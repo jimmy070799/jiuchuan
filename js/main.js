@@ -10,7 +10,7 @@ import { CHAPTERS, SHOPS, INNS, QUESTS, objective, intro, TALK, TRIGGERS, CREDIT
 import { Field, makeSky, envFor, applyLights } from './field.js';
 import { Battle } from './battle.js';
 import { UI } from './ui.js';
-import { IN, initInput, tickInput, axes, clearHeld, emit } from './input.js';
+import { IN, initInput, tickInput, axes, clearHeld, emit, turnCam, zoomCam } from './input.js';
 import { AU, initAudio, playMusic, jingle, sfx, setMusic, setSfx } from './audio.js';
 import { makeChar } from './models.js';
 
@@ -365,8 +365,13 @@ function onAction(a) {
   if (a === 'ok') interact();
   else if (a === 'cancel' || a === 'menu') { G.ui.hud(false); G.ui.openMenu(); }
 }
+// Right-drag (or middle-drag) turns the camera; the wheel zooms. Left click still walks.
+let camDrag = null;
+function onCamDown(e) { if (e.pointerType === 'mouse' && (e.button === 2 || e.button === 1)) { camDrag = e.clientX; e.preventDefault(); } }
+function onCamMove(e) { if (camDrag === null) return; turnCam((e.clientX - camDrag) * 0.008); camDrag = e.clientX; }
 function onPointer(e) {
   initAudio();
+  if (e.pointerType === 'mouse' && e.button !== 0) return;
   if (G.mode !== 'field' || G.busy || !G.field.hero) return;
   const r = e.target.getBoundingClientRect();
   const v = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
@@ -397,6 +402,11 @@ async function boot() {
   IN.handler = onAction;
   document.body.classList.toggle('touch', IN.touch);
   canvas.addEventListener('pointerdown', onPointer);
+  canvas.addEventListener('pointerdown', onCamDown);
+  window.addEventListener('pointermove', onCamMove);
+  window.addEventListener('pointerup', () => { camDrag = null; });
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+  canvas.addEventListener('wheel', (e) => { if (G.mode !== 'field') return; e.preventDefault(); zoomCam(e.deltaY > 0 ? 1.08 : 1 / 1.08); }, { passive: false });
   window.addEventListener('pointerdown', () => initAudio(), { once: true });
   setMusic(G.settings.music); setSfx(G.settings.sfx);
   requestAnimationFrame(frame);

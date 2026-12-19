@@ -475,7 +475,7 @@ export class UI {
     return new Promise((res) => {
       let l;
       const draw = () => {
-        t.innerHTML = `<div class="tt"><div class="logo">九川剑录</div><div class="sub">${I18N.lang === 'zh' ? 'SWORD OF THE NINE RIVERS' : 'Sword of the Nine Rivers'}</div><div class="seal">剑</div></div><div class="tmenu"></div><div class="tfoot">${T('Arrows/WASD · Z confirm · X cancel · or tap', '方向键/WASD · Z 确认 · X 取消 · 或点击')}</div>`;
+        t.innerHTML = `<div class="tt"><div class="logo">九川剑录</div><div class="sub">${I18N.lang === 'zh' ? 'SWORD OF THE NINE RIVERS' : 'Sword of the Nine Rivers'}</div><div class="seal">剑</div></div><div class="tmenu"></div><div class="tfoot">${T('Arrows/WASD move · Z confirm · X cancel · Q/E or right-drag turn camera · wheel zoom · R reset view', '方向键/WASD 移动 · Z 确认 · X 取消 · Q/E 或右键拖动 转视角 · 滚轮缩放 · R 复位视角')}</div>`;
         const items = [
           { k: 'new', html: T('New Game', '新的旅程') },
           { k: 'cont', html: T('Continue', '继续游戏'), disabled: !hasSave() },
