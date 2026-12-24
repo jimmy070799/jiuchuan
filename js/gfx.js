@@ -16,21 +16,24 @@ export const U = {
   uSunDir: { value: new THREE.Vector3(0.4, 0.85, 0.3).normalize() }, uSunColor: { value: new THREE.Color(1, 0.95, 0.85) },
   uSky: { value: new THREE.Color(0.55, 0.6, 0.7) }, uGround: { value: new THREE.Color(0.3, 0.27, 0.22) },
   uTime: { value: 0 },
+  uCut: { value: new THREE.Vector4(0, 0, 0, 0) }, // see-through hole over the hero: screen x, y (0..1), radius, distance from camera
+  uAspect: { value: 1.5 },
+  uLamp: { value: new THREE.Vector4(0, 0, 0, 0) }, // warm lantern light round the hero at night: view position, strength
 };
 
 const VS = `
 uniform vec2 uRes; uniform float uSnap; uniform float uAffine;
-uniform vec3 uSunDir; uniform vec3 uSunColor; uniform vec3 uSky; uniform vec3 uGround;
+uniform vec4 uLamp; uniform vec3 uSunDir; uniform vec3 uSunColor; uniform vec3 uSky; uniform vec3 uGround;
 uniform float uFogNear; uniform float uFogFar; uniform float uFogOn; uniform float uUnlit;
 uniform vec3 uColor; uniform vec3 uEmissive; uniform vec2 uUvOff; uniform float uTime; uniform float uSway;
-varying vec3 vUvw; varying vec3 vCol; varying float vFog;
+varying vec3 vUvw; varying vec3 vCol; varying float vFog; varying float vDist;
 void main(){
   vec3 p = position;
   if (uSway > 0.0) { float h = max(p.y, 0.0); vec4 wp = modelMatrix * vec4(p,1.0); p.x += sin(uTime*1.7 + wp.x*0.7 + wp.z*0.5) * uSway * h * 0.05; }
   vec4 mv = modelViewMatrix * vec4(p, 1.0);
   vec4 cp = projectionMatrix * mv;
   if (uSnap > 0.5) { vec2 g = uRes * 0.5; cp.xy = floor(cp.xy / cp.w * g + 0.5) / g * cp.w; }
-  gl_Position = cp;
+  gl_Position = cp; vDist = -mv.z;
   vec3 c = uColor;
   #ifdef USE_COLOR
   c *= color;
@@ -43,15 +46,27 @@ void main(){
     float nd = max(dot(n, sd), 0.0);
     float hemi = dot(n, up) * 0.5 + 0.5;
     vCol = c * (mix(uGround, uSky, hemi) + uSunColor * nd) + uEmissive;
+    if (uLamp.w > 0.0) { vec3 lv = uLamp.xyz - mv.xyz; float ld = length(lv); vCol += c * vec3(1.0, 0.72, 0.42) * uLamp.w * max(dot(n, lv / ld) * 0.6 + 0.4, 0.0) / (1.0 + ld * ld * 0.09); }
   }
   float w = uAffine > 0.5 ? cp.w : 1.0;
   vUvw = vec3((uv + uUvOff) * w, w);
   vFog = uFogOn * clamp((length(mv.xyz) - uFogNear) / (uFogFar - uFogNear), 0.0, 1.0);
 }`;
-const FS = `
+// Trees, roofs and rocks that stand between the camera and the hero get a dotted hole, so the hero is never hidden.
+const CUT = `
+uniform vec4 uCut; uniform float uAspect;
+void cutHole(vec2 sc, float dist){
+  if (uCut.z <= 0.0 || dist > uCut.w - 0.9) return;
+  float d = length((sc - uCut.xy) * vec2(uAspect, 1.0)) / uCut.z;
+  vec2 q = mod(floor(gl_FragCoord.xy), 2.0); float dither = (q.x * 2.0 + q.y * 3.0 - q.x * q.y * 4.0 + 0.5) / 4.0;
+  if (smoothstep(1.0, 0.55, d) * 1.05 > dither) discard;
+}`;
+const FS = CUT + `
+uniform float uCutOn; uniform vec2 uRes; varying float vDist;
 uniform sampler2D map; uniform float uHasMap; uniform float uAlphaTest; uniform float uOpacity; uniform vec3 uFogColor;
 varying vec3 vUvw; varying vec3 vCol; varying float vFog;
 void main(){
+  if (uCutOn > 0.5) cutHole(gl_FragCoord.xy / uRes, vDist);
   vec2 uv = vUvw.xy / vUvw.z;
   vec4 t = uHasMap > 0.5 ? texture2D(map, uv) : vec4(1.0);
   if (t.a < uAlphaTest) discard;
@@ -86,6 +101,7 @@ function setTexFilter(t) {
 // ---------- Materials ----------
 // A spec is a plain description; each look builds its own material from it.
 const MATS = new Map();
+const SCREEN = { value: new THREE.Vector2(1, 1) };
 function specKey(s) { return JSON.stringify(s, (k, v) => (v && v.isTexture ? v.uuid : v)); }
 export function mat(spec) {
   const key = GFX.mode + specKey(spec);
@@ -99,7 +115,7 @@ export function mat(spec) {
       uniforms: {
         ...U, map: { value: spec.map || null }, uHasMap: { value: spec.map ? 1 : 0 }, uAlphaTest: { value: spec.alphaTest ?? (spec.transparent ? 0.01 : 0.5) },
         uOpacity: { value: spec.opacity ?? 1 }, uColor: { value: col }, uEmissive: { value: em }, uUnlit: { value: spec.unlit ? 1 : 0 },
-        uFogOn: { value: spec.fog === false ? 0 : 1 }, uUvOff: { value: spec.uvOff || new THREE.Vector2() }, uSway: { value: spec.sway || 0 },
+        uFogOn: { value: spec.fog === false ? 0 : 1 }, uUvOff: { value: spec.uvOff || new THREE.Vector2() }, uSway: { value: spec.sway || 0 }, uCutOn: { value: spec.cut ? 1 : 0 },
       },
       transparent: !!spec.transparent, side: spec.back ? THREE.BackSide : spec.double ? THREE.DoubleSide : THREE.FrontSide, depthWrite: spec.depthWrite ?? !spec.transparent,
       blending: spec.additive ? THREE.AdditiveBlending : THREE.NormalBlending,
@@ -115,13 +131,19 @@ export function mat(spec) {
       alphaTest: spec.alphaTest ?? (spec.transparent ? 0.01 : 0.5), side: spec.double ? THREE.DoubleSide : THREE.FrontSide,
       depthWrite: spec.depthWrite ?? !spec.transparent, fog: spec.fog !== false, flatShading: !!spec.flat });
     if (spec.uvOff && spec.map) { m.userData.uvOff = spec.uvOff; }
-    if (spec.sway) {
+    if (spec.sway || spec.cut) {
       m.onBeforeCompile = (sh) => {
-        sh.uniforms.uTime = U.uTime;
-        sh.vertexShader = 'uniform float uTime;\n' + sh.vertexShader.replace('#include <begin_vertex>',
-          `#include <begin_vertex>\n{ vec4 wp = modelMatrix * vec4(position,1.0); transformed.x += sin(uTime*1.7 + wp.x*0.7 + wp.z*0.5) * ${spec.sway.toFixed(2)} * max(position.y,0.0) * 0.05; }`);
+        if (spec.sway) {
+          sh.uniforms.uTime = U.uTime;
+          sh.vertexShader = 'uniform float uTime;\n' + sh.vertexShader.replace('#include <begin_vertex>',
+            `#include <begin_vertex>\n{ vec4 wp = modelMatrix * vec4(position,1.0); transformed.x += sin(uTime*1.7 + wp.x*0.7 + wp.z*0.5) * ${spec.sway.toFixed(2)} * max(position.y,0.0) * 0.05; }`);
+        }
+        if (spec.cut) {
+          sh.uniforms.uCut = U.uCut; sh.uniforms.uAspect = U.uAspect; sh.uniforms.uScreen = SCREEN;
+          sh.fragmentShader = CUT + 'uniform vec2 uScreen;\n' + sh.fragmentShader.replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n  cutHole(gl_FragCoord.xy / uScreen, vViewPosition.z);');
+        }
       };
-      m.customProgramCacheKey = () => 'sway' + spec.sway;
+      m.customProgramCacheKey = () => 'sway' + (spec.sway || 0) + (spec.cut ? 'cut' : '');
     }
   }
   m.userData.spec = spec;
@@ -152,7 +174,9 @@ export function refreshScene(root) {
     if (o.isMesh || o.isPoints) {
       const s = o.userData.spec;
       if (s) o.material = mat(s);
-      if (GFX.mode === 'modern') { o.castShadow = o.userData.cast ?? !(s && (s.unlit || s.transparent)); o.receiveShadow = !(s && s.unlit); }
+      // Points must never cast: the shadow pass gives them no size, and Safari then draws them as giant squares.
+      if (o.isPoints) o.castShadow = o.receiveShadow = false;
+      else if (GFX.mode === 'modern') { o.castShadow = o.userData.cast ?? !(s && (s.unlit || s.transparent)); o.receiveShadow = !(s && s.unlit); }
     }
     if (o.userData.blob) o.visible = GFX.mode === 'ps1';
   });
@@ -230,8 +254,10 @@ export function resize(w, h) {
   U.uRes.value.set(lw, lh);
   postMat.uniforms.uLow.value.set(lw, lh);
   composer.setPixelRatio(pr); composer.setSize(w, h);
+  SCREEN.value.set(Math.floor(w * pr), Math.floor(h * pr)); U.uAspect.value = asp;
 }
 
+const FP = new THREE.Vector3(), FV = new THREE.Vector3();
 export const flash = { r: 1, g: 1, b: 1, a: 0 };
 export function render(scene, camera) {
   const r = GFX.renderer;
@@ -246,6 +272,13 @@ export function render(scene, camera) {
   const base = camera.userData.baseFov, keep = 1.25;
   const fov = aspect < keep ? Math.min(100, 2 * Math.atan(Math.tan(base * Math.PI / 360) * keep / aspect) * 180 / Math.PI) : base;
   if (camera.aspect !== aspect || camera.fov !== fov) { camera.aspect = aspect; camera.fov = fov; camera.updateProjectionMatrix(); }
+  const focus = scene.userData.focus; // the hero, in the field
+  if (focus && focus.visible !== false) {
+    camera.updateMatrixWorld(); FP.copy(focus.position); FP.y += 0.95; const dist = -(FV.copy(FP).applyMatrix4(camera.matrixWorldInverse).z); FP.project(camera);
+    U.uCut.value.set(FP.x * 0.5 + 0.5, FP.y * 0.5 + 0.5, 1.75 * focus.scale.y / (dist * Math.tan(camera.fov * Math.PI / 360) * 2) , dist);
+  } else U.uCut.value.set(0, 0, 0, 0);
+  const lamp = scene.userData.lamp || 0;
+  if (focus && lamp) { FV.copy(focus.position); FV.y += 1.9; FV.applyMatrix4(camera.matrixWorldInverse); U.uLamp.value.set(FV.x, FV.y, FV.z, lamp); if (scene.userData.lampLight) scene.userData.lampLight.position.set(focus.position.x, 2.4, focus.position.z); } else U.uLamp.value.set(0, 0, 0, 0);
   if (GFX.mode === 'ps1') {
     U.uSnap.value = 1; U.uAffine.value = 1;
     r.setRenderTarget(lowRT); r.render(scene, camera); r.setRenderTarget(null);
@@ -257,5 +290,18 @@ export function render(scene, camera) {
     bloom.strength = 0.32 + flash.a * 1.5;
     composer.render();
   }
+}
+// A small picture of one object, for menus. Returns a canvas.
+export function snapshot(obj, camera, size = 96, bg = '#2a2420') {
+  const r = GFX.renderer, rt = new THREE.WebGLRenderTarget(size, size, { colorSpace: THREE.NoColorSpace }), sc = new THREE.Scene();
+  sc.add(obj, new THREE.HemisphereLight(0xffffff, 0x8a7a60, 2.2)); const sun = new THREE.DirectionalLight(0xfff2dc, 2.6); sun.position.set(-3, 5, 4); sc.add(sun);
+  const old = { snap: U.uSnap.value, near: U.uFogNear.value, far: U.uFogFar.value, lamp: U.uLamp.value.w, cut: U.uCut.value.z };
+  U.uSnap.value = 0; U.uFogNear.value = 900; U.uFogFar.value = 1000; U.uLamp.value.w = 0; U.uCut.value.z = 0;
+  const cc = r.getClearColor(new THREE.Color()), ca = r.getClearAlpha(); r.setClearColor(bg, 1); r.setRenderTarget(rt); r.clear(); r.render(sc, camera);
+  const px = new Uint8Array(size * size * 4); r.readRenderTargetPixels(rt, 0, 0, size, size, px); r.setRenderTarget(null); r.setClearColor(cc, ca); rt.dispose();
+  U.uSnap.value = old.snap; U.uFogNear.value = old.near; U.uFogFar.value = old.far; U.uLamp.value.w = old.lamp; U.uCut.value.z = old.cut;
+  const c = document.createElement('canvas'); c.width = c.height = size; const g = c.getContext('2d'), im = g.createImageData(size, size);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) { const a = ((size - 1 - y) * size + x) * 4, b = (y * size + x) * 4; for (let k = 0; k < 3; k++) im.data[b + k] = 255 * Math.pow(px[a + k] / 255, 1 / 2.2); im.data[b + 3] = 255; }
+  g.putImageData(im, 0, 0); return c;
 }
 export function pixelRatioForScreen() { return GFX.mode === 'ps1' ? GFX.w / GFX.low.x : 1; }

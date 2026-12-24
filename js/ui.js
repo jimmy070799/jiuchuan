@@ -6,7 +6,10 @@ import { canUseSkill, autoAction } from './combat.js';
 import { NPC_LOOKS } from './maps.js';
 import { SPEAKERS, QUESTS, objective } from './story.js';
 import { sfx } from './audio.js';
-import { BRUSH } from './models.js';
+import { IN } from './input.js';
+import * as THREE from 'three';
+import { BRUSH, makeBeast } from './models.js';
+import { snapshot } from './gfx.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const h = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
@@ -86,9 +89,12 @@ function enemyPortrait(key) {
   if (l.k === 'char') return portrait(CHARS[l.id].look, 'c_' + l.id);
   if (l.k === 'human') return portrait(l, 'e_' + key);
   if (PCACHE.has('b_' + key)) return PCACHE.get('b_' + key);
-  const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d');
-  g.fillStyle = '#2a2420'; g.fillRect(0, 0, 64, 64); g.fillStyle = l.color; g.beginPath(); g.ellipse(32, 36, 22, 18, 0, 0, 7); g.fill();
-  g.fillStyle = '#ffe060'; g.fillRect(22, 30, 6, 4); g.fillRect(38, 30, 6, 4);
+  // Beasts pose for their own picture.
+  const m = makeBeast(l.k, l.color); m.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(m), mid = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3());
+  const R = Math.max(size.y, size.x * 0.8, size.z * 0.62) * 0.5, cam = new THREE.PerspectiveCamera(30, 1, 0.05, 100);
+  cam.position.copy(mid).add(new THREE.Vector3(0.75, 0.35, 1).normalize().multiplyScalar(R / Math.tan(Math.PI / 12) * 1.05)); cam.lookAt(mid); cam.updateMatrixWorld();
+  const c = snapshot(m, cam);
   const u = c.toDataURL(); PCACHE.set('b_' + key, u); return u;
 }
 
@@ -475,18 +481,20 @@ export class UI {
     return new Promise((res) => {
       let l;
       const draw = () => {
-        t.innerHTML = `<div class="tt"><div class="logo">九川剑录</div><div class="sub">${I18N.lang === 'zh' ? 'SWORD OF THE NINE RIVERS' : 'Sword of the Nine Rivers'}</div><div class="seal">剑</div></div><div class="tmenu"></div><div class="tfoot">${T('Arrows/WASD move · Z confirm · X cancel · Q/E or right-drag turn camera · wheel zoom · R reset view', '方向键/WASD 移动 · Z 确认 · X 取消 · Q/E 或右键拖动 转视角 · 滚轮缩放 · R 复位视角')}</div>`;
+        t.innerHTML = `<div class="tt"><div class="logo">九川剑录</div><div class="sub">${I18N.lang === 'zh' ? 'SWORD OF THE NINE RIVERS' : 'Sword of the Nine Rivers'}</div><div class="seal">剑</div></div><div class="tmenu"></div><div class="tfoot">${IN.touch ? T('Stick to walk · A confirm / talk · B back · you can also tap the ground, people and menus', '摇杆移动 · A 确认/对话 · B 返回 · 也可直接点地面、人物和菜单') : T('Arrows/WASD move · Z confirm · X cancel · Q/E or right-drag turn camera · wheel zoom · R reset view', '方向键/WASD 移动 · Z 确认 · X 取消 · Q/E 或右键拖动 转视角 · 滚轮缩放 · R 复位视角')}</div>`;
         const items = [
           { k: 'new', html: T('New Game', '新的旅程') },
           { k: 'cont', html: T('Continue', '继续游戏'), disabled: !hasSave() },
           { k: 'lang', html: `${T('Language', '语言')}: <b>${I18N.lang === 'zh' ? '中文' : 'English'}</b>` },
           { k: 'gfx', html: `${T('Graphics', '画面')}: <b>${G.settings.gfx === 'ps1' ? T('PS1 retro', 'PS1 复古') : T('Modern', '现代')}</b>` },
           { k: 'crt', html: `${T('CRT filter', 'CRT 扫描线')}: <b>${G.settings.crt ? T('On', '开') : T('Off', '关')}</b>`, disabled: G.settings.gfx !== 'ps1' },
+          { k: 'music', html: `${T('Music', '音乐')}: <b>${G.settings.music ? T('On', '开') : T('Off', '关')}</b>` },
+          { k: 'sfx', html: `${T('Sound effects', '音效')}: <b>${G.settings.sfx ? T('On', '开') : T('Off', '关')}</b>` },
         ];
         l = new List(t.querySelector('.tmenu'), items, { sel: l ? l.sel : hasSave() ? 1 : 0, onSelect: (it) => {
           if (it.k === 'new' || it.k === 'cont') { this.pop(layer); t.classList.add('hidden'); res(it.k); return; }
           G.toggleSetting(it.k); draw();
-        }, lr: (d) => { const it = l.items[l.sel]; if (['lang', 'gfx', 'crt'].includes(it.k)) { G.toggleSetting(it.k); draw(); } } });
+        }, lr: (d) => { const it = l.items[l.sel]; if (['lang', 'gfx', 'crt', 'music', 'sfx'].includes(it.k)) { G.toggleSetting(it.k); draw(); } } });
       };
       const layer = this.push({ handle: (k) => l.handle(k) });
       draw();

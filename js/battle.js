@@ -18,7 +18,7 @@ const STAGES = {
   cave: { ground: () => T.sand('#b8925e'), sky: 'dusk', props: 'cave' },
   road: { ground: () => T.dirt('#a89470'), sky: 'day', props: 'plum' },
   palace: { ground: () => T.floorPalace(), sky: 'night', props: 'palace' },
-  arena: { ground: () => T.carpet(), sky: 'day', props: 'arena' },
+  arena: { ground: () => T.stone('#a8a49a'), sky: 'day', props: 'arena' },
 };
 
 const FXCOL = { slash: 0xbfe0ff, slash3: 0xa0d8ff, pierce: 0xfff0a0, sweep: 0xc8f0ff, palm: 0x90c8ff, moon: 0xb090ff, whirl: 0xf0d090, staff: 0xffc060, darts: 0xf0f0f0, needle: 0x80ff90, heal: 0x90ffb0, healAll: 0x90ffb0, buff: 0xffe080, smoke: 0xc0c0c0, shout: 0xff9050, claw: 0xff6060, bite: 0x80ff60, whip: 0x60ff80, ultimate: 0x9fe8ff, combo: 0xffffff };
@@ -32,21 +32,22 @@ export class Battle {
     this.scene = new THREE.Scene(); this.objs.clear(); this.fx = [];
     srand(stageKind.length * 77);
     const b = new Builder();
-    const g = new THREE.CircleGeometry(24, 32); g.rotateX(-Math.PI / 2);
-    const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 12, uv.getY(i) * 12);
+    const g = new THREE.PlaneGeometry(132, 132, 44, 44); g.rotateX(-Math.PI / 2); // wide enough that its edge is lost in the haze
+    const uv = g.attributes.uv, gp = g.attributes.position, gc = []; for (let i = 0; i < uv.count; i++) { uv.setXY(i, uv.getX(i) * 66, uv.getY(i) * 66); const k = ['palace', 'arena'].includes(stageKind) ? 1 : 0.96 + 0.08 * Math.sin(gp.getX(i) * 0.4 + Math.sin(gp.getZ(i) * 0.3) * 2) + 0.05 * Math.cos(gp.getZ(i) * 0.5); gc.push(k, k, k); }
+    g.setAttribute('color', new THREE.Float32BufferAttribute(gc, 3));
     b.add(g, { map: st.ground() });
     if (stageKind === 'arena') { b.add(new THREE.CircleGeometry(60, 24).rotateX(-Math.PI / 2), { map: T.stone('#a8a49a') }, M(0, -0.02, 0)); addBuilding(b, 'arena', 0, 0, 0, { w: 16 }); }
     const ring = (n, r0, r1, f) => { for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2 + rnd() * 0.3, r = r0 + rnd() * (r1 - r0); const x = Math.cos(a) * r, z = Math.sin(a) * r; if (z > 6 && x > -2) continue; f(x, z); } };
     const p = st.props;
-    if (p === 'willow') { ring(10, 12, 20, (x, z) => addTree(b, rnd() < 0.6 ? 'willow' : 'plum', x, z, 1.1)); ring(14, 9, 14, (x, z) => addTree(b, 'flowers', x, z)); }
-    if (p === 'reeds') { ring(26, 9, 18, (x, z) => addTree(b, 'reeds', x, z, 1.3)); ring(5, 14, 20, (x, z) => addTree(b, 'willow', x, z, 1)); }
-    if (p === 'pine') { ring(16, 11, 22, (x, z) => addTree(b, 'pine', x, z, 1.2 + rnd() * 0.4, { snow: true })); ring(6, 10, 16, (x, z) => addTree(b, 'rock', x, z, 1.5, { rock: '#7a8088' })); }
-    if (p === 'bamboo') ring(26, 9, 20, (x, z) => addTree(b, 'bamboo', x, z, 1));
+    if (p === 'willow') { ring(10, 12, 20, (x, z) => addTree(b, rnd() < 0.6 ? 'willow' : 'plum', x, z, 1.1, { near: true })); ring(14, 9, 14, (x, z) => addTree(b, 'flowers', x, z)); }
+    if (p === 'reeds') { ring(26, 9, 18, (x, z) => addTree(b, 'reeds', x, z, 1.3)); ring(5, 14, 20, (x, z) => addTree(b, 'willow', x, z, 1, { near: true })); }
+    if (p === 'pine') { ring(16, 11, 22, (x, z) => addTree(b, 'pine', x, z, 1.2 + rnd() * 0.4, { snow: true, near: true })); ring(6, 10, 16, (x, z) => addTree(b, 'rock', x, z, 1.5, { rock: '#7a8088' })); }
+    if (p === 'bamboo') ring(26, 9, 20, (x, z) => addTree(b, 'bamboo', x, z, 1, { near: true }));
     if (p === 'desert') { ring(8, 11, 20, (x, z) => addTree(b, 'rock', x, z, 2 + rnd() * 2, { rock: '#a8754a' })); ring(5, 12, 18, (x, z) => addTree(b, 'dead', x, z, 1.2)); }
     if (p === 'cave') { ring(18, 11, 16, (x, z) => { const h = 6 + rnd() * 5; b.add(new THREE.ConeGeometry(2.2, h, 5), { map: T.rock('#8a5a3a') }, M(x, h / 2 - 0.5, z, rnd() * 3)); }); ring(4, 9, 12, (x, z) => addBuilding(b, 'campfire', x, z)); }
-    if (p === 'plum') { ring(10, 12, 20, (x, z) => addTree(b, 'plum', x, z, 1.2)); ring(4, 14, 18, (x, z) => addBuilding(b, 'house', x, z, Math.floor(rnd() * 4), { roof: '#8a6a2a' })); }
+    if (p === 'plum') { ring(10, 12, 20, (x, z) => addTree(b, 'plum', x, z, 1.2, { near: true })); ring(4, 14, 18, (x, z) => addBuilding(b, 'house', x, z, Math.floor(rnd() * 4), { roof: '#8a6a2a' })); }
     if (p === 'palace') { ring(12, 11, 13, (x, z) => { b.add(new THREE.CylinderGeometry(0.5, 0.6, 9, 8), { map: T.wood('#3a2050') }, M(x, 4.5, z)); addBuilding(b, 'stonelamp', x * 0.85, z * 0.85); }); addBuilding(b, 'altar', -14, -6, 0); }
-    if (p === 'arena') { ring(14, 16, 24, (x, z) => addTree(b, 'plum', x, z, 1.3)); ring(6, 18, 24, (x, z) => addBuilding(b, 'banner', x, z, 0, { text: '论剑', color: '#a8282a', fg: '#f0d890' })); }
+    if (p === 'arena') { ring(14, 16, 24, (x, z) => addTree(b, 'plum', x, z, 1.3, { near: true })); ring(6, 18, 24, (x, z) => addBuilding(b, 'banner', x, z, 0, { text: '论剑', color: '#a8282a', fg: '#f0d890' })); }
     const statics = new THREE.Group(); b.build(statics); this.scene.add(statics);
     this.sky = makeSky(st.sky, st.snow); this.scene.add(this.sky);
     const env = envFor(st.sky, null); env.near = 18; env.far = 90;
@@ -88,8 +89,8 @@ export class Battle {
   // ---------- camera ----------
   camDefault(t = 0.6) {
     const port = GFX.w / GFX.h < 1;
-    const pos = port ? new THREE.Vector3(10.5, 7.5, 15) : new THREE.Vector3(8.2, 4.8, 10.4);
-    return this.camTo(pos, new THREE.Vector3(-0.4, 1 + this.floorY, 0), t);
+    const pos = port ? new THREE.Vector3(12, 5.9, 6.8) : new THREE.Vector3(8.2, 4.8, 10.4);
+    return this.camTo(pos, port ? new THREE.Vector3(-0.2, 0.4 + this.floorY, -0.25) : new THREE.Vector3(-0.4, 1 + this.floorY, 0), t); // tall screens look along the line of battle, so both sides fit
   }
   camTo(pos, look, t) {
     const from = this.camera.position.clone(), fl = (this.camLook || look).clone();
@@ -285,7 +286,9 @@ export class Battle {
         const tp = tgt ? this.objs.get(tgt).m.position.clone() : new THREE.Vector3(enemySide ? 4.2 : -4.2, this.floorY, 0);
         const dir = enemySide ? -1 : 1;
         const stand = tp.clone().add(new THREE.Vector3(dir * 1.3, 0, 0));
-        await this.camTo(new THREE.Vector3((ao.m.position.x + tp.x) / 2, 3.2 + this.floorY, 7.2), new THREE.Vector3((ao.m.position.x + tp.x) / 2, 1 + this.floorY, 0), fast ? 0 : 0.25);
+        // A tall screen cannot hold both ends of the field, so it frames the place where the blow lands.
+        const tall = GFX.w / GFX.h < 1, mx = tall ? tp.x + dir * 0.9 : (ao.m.position.x + tp.x) / 2, mz = tall ? tp.z * 0.7 : 0;
+        await this.camTo(new THREE.Vector3(mx, 3.2 + this.floorY, 7.2 + mz), new THREE.Vector3(mx, 1 + this.floorY, mz), fast ? 0 : 0.25);
         sfx('whoosh');
         const partnerO = first.partner && this.objs.get(first.partner);
         const pm = partnerO ? this.moveTo(partnerO, stand.clone().add(new THREE.Vector3(0, 0, 1.4)), 0.25) : null;

@@ -1,5 +1,6 @@
 // Story, NPC dialogue, quests, shops. Scripts are async functions over the game API (G).
 import { L } from './i18n.js';
+import { IN } from './input.js';
 
 export const CHAPTERS = [
   null,
@@ -99,7 +100,7 @@ export async function intro(G) {
   await G.cam({ pos: [30, 16, 44], look: [20, 0, 12], t: 0 });
   await G.fadeIn(1.2);
   await G.narrate(L('The jianghu has nine great rivers. Every swordsman knows the saying:', '江湖有九川。凡是拿剑的人，都听过一句话：'));
-  await G.cam({ pos: [8, 7, 22], look: [6, 1, 9], t: 4 });
+  G.cam({ pos: [8, 7, 22], look: [6, 1, 9], t: 4 });
   await G.narrate(L('"Whoever reads the Sword Record of the Nine Rivers will stand above them all."', '“得九川剑录者，可立于九川之上。”'));
   await G.narrate(L('Fifteen years ago, on a night like this, a couple left a baby at the Qingxi post station...', '十五年前，也是这样一个夜晚，一对夫妇把一个婴儿留在了青溪驿站……'));
   await G.narrate(L('...and walked into the river mist. Nobody saw them again.', '……然后走进了江雾里，再也没有回来。'));
@@ -112,7 +113,8 @@ export async function intro(G) {
   await say(G, 'lu', 'Coming, Old He! Fastest legs in Qingxi, at your service.', '来了来了，何伯！青溪第一飞毛腿，听候差遣。');
   await say(G, 'hebo', 'Three letters today: Teahouse Bao, Scholar Wen, and little Ah Hua. Then come straight back — I have something to tell you.', '今天三封信：茶馆老鲍、温秀才，还有小阿花。送完直接回来——我有话跟你说。');
   G.quest('q_letters', 'active');
-  G.toast(L('Tip: Walk with arrows / WASD or the d-pad. Talk with Z / Enter / Ⓐ. Menu with X / Esc / Ⓑ.', '提示：方向键 / WASD / 十字键移动，Z / 回车 / Ⓐ 对话，X / Esc / Ⓑ 打开菜单。'));
+  if (IN.touch) G.toast(L('Tip: Walk with the stick, or tap where you want to go. Ⓐ talks, ☰ opens the menu.', '提示：用摇杆移动，也可直接点地面。Ⓐ 对话，☰ 打开菜单。'), 6);
+  else G.toast(L('Tip: Walk with arrows / WASD, or click the ground. Talk with Z / Enter. Menu with X / Esc.', '提示：方向键 / WASD 移动，也可点击地面。Z / 回车 对话，X / Esc 打开菜单。'), 6);
 }
 
 async function letter(G, key, who, en, zh, en2, zh2) {
@@ -553,6 +555,7 @@ export const TRIGGERS = {
     G.camReset();
     const r = await G.battle(['yue'], { boss: true, noFlee: true, stage: 'palace', music: 'final' });
     if (r !== 'win') return;
+    await G.cam({ pos: [21, 5, 11], look: [21, 2.5, 3], t: 0 });
     await G.narrate(L('Yue Wuxiang staggers — then pulls the moonlight itself into his body. The party is thrown aside. Only Lu stands.', '月无相踉跄后退——随即把月光吸入体内。众人被震飞出去，只剩陆川一人站着。'));
     await say(G, 'su', 'Chuan... the jade... it\'s glowing...', '小川……玉牌……在发光……');
     G.flash(0.7, 0.9, 1, 0.9); G.sfx('ult');
@@ -563,6 +566,7 @@ export const TRIGGERS = {
     G.equipForce('lu', 'ninefoldSword');
     G.healAll();
     await say(G, 'lu', 'Yue Wuxiang. This is the last verse. One on one.', '月无相。这是最后一章。一对一。');
+    G.camReset();
     const r2 = await G.battle(['yue_duel'], { boss: true, noFlee: true, stage: 'palace', music: 'final', solo: 'lu' });
     if (r2 !== 'win') return;
     G.flag('yue');

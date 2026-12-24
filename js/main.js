@@ -11,8 +11,9 @@ import { Field, makeSky, envFor, applyLights } from './field.js';
 import { Battle } from './battle.js';
 import { UI } from './ui.js';
 import { IN, initInput, tickInput, axes, clearHeld, emit, turnCam, zoomCam } from './input.js';
-import { AU, initAudio, playMusic, jingle, sfx, setMusic, setSfx } from './audio.js';
+import { AU, initAudio, installUnlock, playMusic, jingle, sfx, setMusic, setSfx } from './audio.js';
 import { makeChar } from './models.js';
+import { loadAssets, ASSETS } from './assets.js';
 
 const ABORT = { abort: true };
 // Arts a member works out on their own at a level (no manual or master needed).
@@ -141,7 +142,7 @@ G.refreshFollowers = () => {
   const f = G.field; if (!f.hero) return;
   const s = G.state, pos = f.hero.position.clone(), rot = f.hero.rotation.y, sc = f.hero.scale.x;
   f.scene.remove(f.hero); for (const x of f.followers) f.scene.remove(x);
-  f.hero = makeChar(CHARS[s.party[0]].look, s.party[0]); f.hero.position.copy(pos); f.hero.rotation.y = rot; f.hero.scale.setScalar(sc); f.scene.add(f.hero);
+  f.hero = makeChar(CHARS[s.party[0]].look, s.party[0]); f.hero.position.copy(pos); f.hero.rotation.y = rot; f.hero.scale.setScalar(sc); f.scene.add(f.hero); f.scene.userData.focus = f.hero;
   f.followers = s.party.slice(1, 4).map((id) => { const c = makeChar(CHARS[id].look, id); c.position.copy(pos); c.scale.setScalar(sc); f.scene.add(c); return c; });
   refreshScene(f.scene);
 };
@@ -236,7 +237,7 @@ async function interact() {
   if (!hit) return;
   if (hit.type === 'chest') {
     const c = hit.o; c.opened = true; G.state.chests[c.def.id] = true;
-    c.lid.rotation.x = -1.2; c.lid.position.set(0, 0.75, -0.25);
+    c.lid.rotation.x = -1.2; if (!c.lid.userData.hinge) c.lid.position.set(0, 0.75, -0.25);
     sfx('chest'); G.give(c.def.item, c.def.n || 1);
     const d = itemDef(c.def.item);
     G.toast(L(`Found ${d.name.en}${(c.def.n || 1) > 1 ? ' ×' + c.def.n : ''}.`, `获得 ${d.name.zh}${(c.def.n || 1) > 1 ? ' ×' + c.def.n : ''}。`));
@@ -372,6 +373,9 @@ function onCamMove(e) { if (camDrag === null) return; turnCam((e.clientX - camDr
 function onPointer(e) {
   initAudio();
   if (e.pointerType === 'mouse' && e.button !== 0) return;
+  // While someone is talking, a tap or click anywhere turns the page.
+  const el = G.ui.el; if (!el.dlg.classList.contains('hidden') && el.choices.classList.contains('hidden') && el.menu.classList.contains('hidden') && el.shop.classList.contains('hidden')) { G.ui.handle('ok'); return; }
+  if (G.mode === 'battle' && document.querySelector('#bui:not(.hidden) .results:not(.defeat)')) { G.ui.handle('ok'); return; }
   if (G.mode !== 'field' || G.busy || !G.field.hero) return;
   const r = e.target.getBoundingClientRect();
   const v = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
@@ -387,7 +391,9 @@ function onPointer(e) {
 // ---------- boot ----------
 async function boot() {
   const canvas = document.getElementById('cv');
+  const models = loadAssets((k) => { const i = document.querySelector('#loadbar i'); if (i) i.style.width = Math.max(4, k * 100) + '%'; });
   try { await Promise.race([document.fonts.load('40px "Ma Shan Zheng"', '九川剑录'), new Promise((r) => setTimeout(r, 2500))]); } catch (e) { /* fallback fonts */ }
+  await models; // Blender models; simple shapes are used if they cannot be loaded
   initGfx(canvas);
   GFX.mode = G.settings.gfx; GFX.crt = G.settings.crt;
   setMode(G.settings.gfx);
@@ -407,7 +413,7 @@ async function boot() {
   window.addEventListener('pointerup', () => { camDrag = null; });
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   canvas.addEventListener('wheel', (e) => { if (G.mode !== 'field') return; e.preventDefault(); zoomCam(e.deltaY > 0 ? 1.08 : 1 / 1.08); }, { passive: false });
-  window.addEventListener('pointerdown', () => initAudio(), { once: true });
+  installUnlock();
   setMusic(G.settings.music); setSfx(G.settings.sfx);
   requestAnimationFrame(frame);
   document.getElementById('loading').classList.add('hidden');
@@ -437,6 +443,7 @@ async function titleScreen() {
 // ---------- dev hook ----------
 const yieldTask = () => new Promise((r) => { const ch = new MessageChannel(); ch.port1.onmessage = () => r(); ch.port2.postMessage(0); });
 window.__wx = {
+  AU, ASSETS,
   get G() { return G; },
   pause(on = true) { paused = on; },
   async step(n = 1, dt = 1 / 30) { for (let i = 0; i < n; i++) { step(dt); await yieldTask(); } },

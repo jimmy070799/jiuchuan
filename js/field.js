@@ -2,7 +2,7 @@ import { IN } from './input.js';
 // Exploration: builds a map scene, moves the hero, NPCs, chests, exits, encounters.
 import * as THREE from 'three';
 import { mesh, canvasTex, refreshScene, GFX } from './gfx.js';
-import { T, Builder, addTree, addBuilding, M, srand, rnd, boxUV, makeChar, makeLook, animate } from './models.js';
+import { T, Builder, addTree, addBuilding, putModel, hasModel, GRAIN, M, srand, rnd, boxUV, makeChar, makeLook, animate } from './models.js';
 import { MAPS, THEMES, TILE, worldGrid, LOCS, BARRIERS, worldArea, NPC_LOOKS } from './maps.js';
 import { CHARS, ENEMIES } from './data.js';
 import { tr } from './i18n.js';
@@ -90,12 +90,15 @@ export function envFor(kind, theme) {
 export function applyLights(scene, env) {
   for (const o of scene.children.filter((c) => c.isLight)) scene.remove(o);
   const hemi = new THREE.HemisphereLight(env.sky.clone().multiplyScalar(2.2), env.ground.clone().multiplyScalar(2.2), 1.0);
-  const sun = new THREE.DirectionalLight(env.sun.clone(), 2.6);
+  if (env.kind === 'night') hemi.intensity = 2.6; // keep dark halls readable
+  const sun = new THREE.DirectionalLight(env.sun.clone(), env.kind === 'night' ? 3.4 : 2.6);
   sun.position.copy(env.sunDir).multiplyScalar(40);
   sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
   const sc = sun.shadow.camera; sc.left = -30; sc.right = 30; sc.top = 30; sc.bottom = -30; sc.near = 1; sc.far = 120;
   sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.03; sun.shadow.radius = 4;
   scene.add(hemi, sun, sun.target);
+  scene.userData.lamp = env.kind === 'night' ? 1.5 : 0; scene.userData.lampLight = null;
+  if (env.kind === 'night') { const l = new THREE.PointLight(0xffb870, 26, 16, 1.6); scene.add(l); scene.userData.lampLight = l; l.position.set(0, 5, 0); }
   scene.userData.sun = sun;
   scene.fog = new THREE.Fog(env.fog, env.near, env.far * 1.15);
   scene.background = env.fog.clone();
@@ -163,7 +166,7 @@ export class Field {
     this.buildTerrain(b, theme, def);
     this.buildProps(b, def, theme);
     if (def.world) this.buildWorldFeatures(b);
-    const statics = new THREE.Group(); b.build(statics); this.scene.add(statics);
+    const statics = new THREE.Group(); b.build(statics, { chunk: 26 }); this.scene.add(statics);
     this.water = null;
     if (this.hasWater) {
       const wt = T.water(theme.water);
@@ -187,7 +190,7 @@ export class Field {
     for (const c of def.chests || []) this.addChest(c);
     // Hero (party leader).
     this.hero = makeChar(CHARS[s.party[0] || 'lu'].look, s.party[0] || 'lu');
-    this.scene.add(this.hero);
+    this.scene.add(this.hero); this.scene.userData.focus = this.hero;
     if (def.world) this.hero.scale.setScalar(0.85);
     // Followers walk in a trail behind the hero.
     this.followers = [];
@@ -226,20 +229,24 @@ export class Field {
   cliff(b, X, Z, theme, def, inside, th, low = 1) {
     if (theme.indoor) {
       const hgt = 5.5;
-      b.add(boxUV(TILE + 0.02, hgt, TILE + 0.02, 2), { map: T.rock('#2c2440') }, M(X, hgt / 2 - 0.2, Z));
-      b.add(new THREE.PlaneGeometry(TILE + 0.05, TILE + 0.05).rotateX(-Math.PI / 2), { color: 0x07060c, unlit: true }, M(X, hgt - 0.18, Z));
-      if (rnd() < 0.25) b.add(new THREE.CylinderGeometry(0.28, 0.32, hgt, 8), { map: T.wood('#5a1e2a') }, M(X + (rnd() - 0.5), hgt / 2, Z + 1.05));
+      b.add(boxUV(TILE + 0.02, hgt, TILE + 0.02, 2), { map: T.rock('#4a3e68'), cut: true }, M(X, hgt / 2 - 0.2, Z));
+      b.add(new THREE.PlaneGeometry(TILE + 0.05, TILE + 0.05).rotateX(-Math.PI / 2), { color: 0x141024, unlit: true, cut: true }, M(X, hgt - 0.18, Z));
+      if (rnd() < 0.25) b.add(new THREE.CylinderGeometry(0.28, 0.32, hgt, 8), { map: T.wood('#5a1e2a'), cut: true }, M(X + (rnd() - 0.5), hgt / 2, Z + 1.05));
       return;
     }
     if (def.theme === 'capital') {
       if (!inside) { if (rnd() < 0.25) addTree(b, rnd() < 0.5 ? 'plum' : 'pine', X, Z, 1, th); return; }
       const hgt = 3.4 * (low < 1 ? 0.75 : 1);
-      b.add(boxUV(TILE + 0.02, hgt, TILE + 0.02, 2), { map: T.stone('#8a8478') }, M(X, hgt / 2 - 0.2, Z));
-      b.add(boxUV(TILE + 0.5, 0.35, TILE + 0.5, 2), { map: T.roof('#8a6a2a') }, M(X, hgt - 0.05, Z));
+      b.add(boxUV(TILE + 0.02, hgt, TILE + 0.02, 2), { map: T.stone('#8a8478'), cut: true }, M(X, hgt / 2 - 0.2, Z));
+      b.add(boxUV(TILE + 0.5, 0.35, TILE + 0.5, 2), { map: T.roof('#8a6a2a'), cut: true }, M(X, hgt - 0.05, Z));
       if (Math.round(X + Z) % 4 === 1) b.add(boxUV(TILE * 0.5, 0.5, TILE * 0.5, 1), { map: T.stone('#9a948a') }, M(X, hgt + 0.3, Z));
       return;
     }
     const hgt = (2.4 + rnd() * 3.2 * (inside ? 1 : 1.4)) * low;
+    if (hasModel('crag0')) {
+      const v = Math.floor(rnd() * 3), sp = [{ map: GRAIN.rock(), rough: 0.95 }, new THREE.Color(theme.rock).offsetHSL(0, 0, 0.1).getHex()];
+      putModel(b, 'crag' + v, M(X + (rnd() - 0.5) * 0.4, 0, Z + (rnd() - 0.5) * 0.4, rnd() * 6, 1.05, hgt / 1.05, 1.05), {}, { stone: sp, snowstone: sp }, [theme.snow ? 'snowstone' : 'stone']);
+    } else {
     const g = new THREE.DodecahedronGeometry(1.3, 0);
     const pos = g.attributes.position, jit = new Map();
     for (let i = 0; i < pos.count; i++) {
@@ -250,6 +257,7 @@ export class Field {
     g.scale(1.1, hgt / 2.3, 1.1); g.computeVertexNormals();
     b.add(g, { map: T.rock(theme.rock) }, M(X + (rnd() - 0.5) * 0.4, hgt * 0.42, Z + (rnd() - 0.5) * 0.4, rnd() * 6));
     if (theme.snow && hgt > 3.2) b.add(new THREE.ConeGeometry(0.8, hgt * 0.25, 5), { map: T.snow() }, M(X, hgt * 0.86, Z, rnd() * 6));
+    }
     if (rnd() < 0.5) addTree(b, 'rock', X + (rnd() - 0.5) * 1.6, Z + (rnd() - 0.5) * 1.6, 0.8 + rnd() * 0.6, th);
     const deco = theme.snow ? 'pine' : def.theme === 'desert' || def.theme === 'canyon' ? (rnd() < 0.3 ? 'dead' : null) : def.theme === 'marsh' ? 'willow' : theme.tree;
     if (deco && rnd() < 0.3) addTree(b, deco, X + (rnd() - 0.5), Z + (rnd() - 0.5), 0.9 + rnd() * 0.3, th);
@@ -290,16 +298,23 @@ export class Field {
       let c = this.tileAt(cx, cz);
       if (!inside && (c === ',' || c === ':' || c === '=' || c === 'F')) c = '.';
       if (!inside && c === ' ') c = '#';
+      const wet = (x, z) => { const k = this.tileAt(Math.min(W - 1, Math.max(0, x)), Math.min(H - 1, Math.max(0, z))); return k === '~' || (k === 'F' && x >= 0 && z >= 0 && x < W && z < H); };
       const x0 = tx * TILE, z0 = tz * TILE;
       if (c === '~' || c === 'F') {
         this.hasWater = true;
-        b.add(quad(x0, z0, -0.9, -0.9, -0.9, -0.9), { map: T.dirt('#5a5040') });
+        b.add(quad(x0, z0, -0.75, -0.75, -0.75, -0.75), { map: T.dirt('#5a5040') });
         if (c === 'F' && inside) addBuilding(b, 'boat', x0 + 1, z0 + 1, 1);
         continue;
       }
       const sp = this.groundSpec(c, theme);
-      const h = (dx, dz) => (inside ? this.vh(tx + dx, tz + dz) : this.vh(cx + dx, cz + dz) * 0 + Math.sin((tx + dx) * 0.9) * 0.2);
-      b.add(quad(x0, z0, h(0, 0), h(1, 0), h(0, 1), h(1, 1)), sp);
+      // one height per corner, shared by inside and border tiles, so no cracks show the sky
+      const h = (dx, dz) => { const vx = tx + dx, vz = tz + dz; return wet(vx - 1, vz - 1) || wet(vx, vz - 1) || wet(vx - 1, vz) || wet(vx, vz) ? -0.75 : this.theme.indoor ? 0 : Math.sin(vx * 0.9) * Math.cos(vz * 0.7) * 0.12 + Math.sin(vx * 0.33 + vz * 0.5) * 0.08; };
+      const gq = quad(x0, z0, h(0, 0), h(1, 0), h(0, 1), h(1, 1));
+      if (!theme.indoor) { // broad light and dark patches so large fields do not look flat
+        const n = (vx, vz) => 0.97 + 0.09 * Math.sin(vx * 0.53 + Math.sin(vz * 0.31) * 2) + 0.07 * Math.cos(vz * 0.47 - vx * 0.21), c4 = [[0, 0], [0, 1], [1, 0], [1, 0], [0, 1], [1, 1]].flatMap(([a, d]) => { const k = n(tx + a, tz + d); return [k, k, k * 0.97]; });
+        gq.setAttribute('color', new THREE.Float32BufferAttribute(c4, 3));
+      }
+      b.add(gq, sp);
       const X = x0 + TILE / 2, Z = z0 + TILE / 2;
       const far = inside ? 1 : 1.15;
       const th = { snow: theme.snow, rock: theme.rock };
@@ -311,15 +326,27 @@ export class Field {
       if (c === 'g') addTree(b, 'reeds', X, Z, 1, th);
       if (c === 'f') addTree(b, 'flowers', X, Z, 1, th);
       if (c === '^') {
-        const hgt = 4 + rnd() * 4; const cone = new THREE.ConeGeometry(1.7, hgt, 6, 2);
+        const hgt = 4 + rnd() * 4;
+        if (hasModel('peak0')) {
+          const snowy = (tz < 12 && tx > 22) || hgt > 7, sp = [{ map: GRAIN.rock(), rough: 0.95 }, tz < 14 && tx < 14 ? '#c08a5c' : '#8c9088'];
+          putModel(b, 'peak' + Math.floor(rnd() * 3), M(X + (rnd() - 0.5), -0.1, Z + (rnd() - 0.5), rnd() * 6, 3.3, hgt, 3.3), {}, { stone: sp, snowstone: sp }, [snowy ? 'snowstone' : 'stone']);
+          continue;
+        }
+        const cone = new THREE.ConeGeometry(1.7, hgt, 6, 2);
         const p = cone.attributes.position; for (let i = 0; i < p.count; i++) { if (p.getY(i) < hgt / 2 - 0.01) { p.setX(i, p.getX(i) * (0.8 + rnd() * 0.5)); p.setZ(i, p.getZ(i) * (0.8 + rnd() * 0.5)); } }
         cone.computeVertexNormals();
         const snowy = tz < 12 && tx > 22;
         b.add(cone, { map: T.rock(tz < 14 && tx < 14 ? '#a8754a' : '#7a7e78') }, M(X + (rnd() - 0.5), hgt / 2 - 0.2, Z + (rnd() - 0.5), rnd() * 6));
         if (snowy || hgt > 7) b.add(new THREE.ConeGeometry(0.75, hgt * 0.32, 6), { map: T.snow() }, M(X, hgt * 0.86 - 0.2, Z));
       }
+      const green = theme.ground[0] === 'grass' && inside && !def.world;
+      if (green && c === '.' && hasModel('tuft')) {
+        const edge = [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([a, d]) => ',:='.includes(this.tileAt(tx + a, tz + d)));
+        for (const [a, d] of edge) for (let i = 0; i < 2; i++) { const off = (rnd() - 0.5) * 1.8, k = 0.9 + rnd() * 0.12; putModel(b, 'tuft', M(X + a * k + d * off, h(0.5, 0.5) * 0, Z + d * k + a * off, rnd() * 6, 0.6 + rnd() * 0.5)); }
+        if (rnd() < 0.3) putModel(b, 'tuft', M(X + (rnd() - 0.5) * 1.6, 0, Z + (rnd() - 0.5) * 1.6, rnd() * 6, 0.8 + rnd() * 0.5));
+      } else if (inside && c === ',' && hasModel('rock0') && !theme.indoor && !def.world && rnd() < 0.25) addTree(b, 'rock', X + (rnd() < 0.5 ? -0.8 : 0.8), Z + (rnd() - 0.5) * 1.4, 0.13 + rnd() * 0.12, th);
       // Scatter small details on open ground.
-      if (inside && c === '.' && !theme.indoor && rnd() < 0.08) addTree(b, def.theme === 'desert' ? 'rock' : 'flowers', X + (rnd() - 0.5), Z + (rnd() - 0.5), 0.4, th);
+      if (inside && c === '.' && !theme.indoor && rnd() < 0.08) addTree(b, theme.ground[0] === 'grass' ? 'flowers' : 'rock', X + (rnd() - 0.5), Z + (rnd() - 0.5), theme.ground[0] === 'grass' ? 0.4 : 0.22, th);
     }
   }
 
@@ -367,10 +394,20 @@ export class Field {
     if (c.cond && !this.G.has(c.cond)) return;
     const opened = !!this.G.state.chests[c.id];
     const g = new THREE.Group();
+    if (hasModel('chest')) return this.fineChest(c, g, opened);
     const base = mesh(boxUV(0.9, 0.55, 0.6, 0.9), { map: T.wood('#8a2a1e') }); base.position.y = 0.28; g.add(base);
     const lid = mesh(boxUV(0.92, 0.2, 0.62, 0.9), { map: T.wood('#9a3a24') }); lid.position.set(0, 0.62, 0); g.add(lid);
     const band = mesh(new THREE.BoxGeometry(0.94, 0.08, 0.64), { color: 0xd8b040, metal: 0.6, rough: 0.4 }); band.position.y = 0.5; g.add(band);
     if (opened) { lid.rotation.x = -1.2; lid.position.set(0, 0.75, -0.25); }
+    g.position.set(c.tx * TILE + 1, 0, c.tz * TILE + 1);
+    this.scene.add(g);
+    this.chestObjs.push({ def: c, mesh: g, lid, opened });
+  }
+
+  fineChest(c, g, opened) {
+    const put = (parent, model, m) => { const b = new Builder(); putModel(b, model, m, { red: '#9a3226' }); b.build(parent); };
+    put(g, 'chest', M()); const lid = new THREE.Group(); lid.position.set(0, 0.52, -0.31); g.add(lid); put(lid, 'chestlid', M());
+    lid.userData.hinge = true; if (opened) lid.rotation.x = -1.25;
     g.position.set(c.tx * TILE + 1, 0, c.tz * TILE + 1);
     this.scene.add(g);
     this.chestObjs.push({ def: c, mesh: g, lid, opened });

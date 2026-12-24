@@ -1,0 +1,25 @@
+<!DOCTYPE html><meta charset="utf-8"><title>Model viewer (dev)</title><style>body{margin:0;background:#222;overflow:hidden}canvas{display:block;width:100vw;height:100vh}</style><canvas id="c"></canvas>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+<script type="module">
+// ?set=party|npc|foe|boss|beast|world  &mode=modern|ps1  &yaw=  &pose=
+import * as THREE from 'three';
+import { initGfx, setMode, resize, render, refreshScene, GFX, mesh } from '../js/gfx.js';
+import * as MD from '../js/models.js';
+import { loadAssets } from '../js/assets.js';
+import { envFor, applyLights } from '../js/field.js';
+import { CHARS, ENEMIES } from '../js/data.js';
+import { NPC_LOOKS } from '../js/maps.js';
+const q = new URLSearchParams(location.search), set = q.get('set') || 'party', yaw = +(q.get('yaw') || 0.35);
+GFX.mode = q.get('mode') || 'modern'; GFX.crt = false; initGfx(document.getElementById('c')); resize(innerWidth, innerHeight);
+await loadAssets();
+const sc = new THREE.Scene(), cam = new THREE.PerspectiveCamera(28, 1, .1, 500); applyLights(sc, envFor('day')); 
+const E = Object.entries(ENEMIES);
+const items = set === 'party' ? Object.keys(CHARS).map(k => MD.makeChar(CHARS[k].look, k)) : set === 'npc' ? Object.keys(NPC_LOOKS).map(k => MD.makeChar(NPC_LOOKS[k], k))
+ : set === 'beast' ? [['wolf','#9a8a70'],['snake','#4a7a4a'],['monkey','#8a6a4a'],['moth','#8a5ab0'],['scorpion','#8a4a2a']].map(a => MD.makeBeast(...a))
+ : E.filter(([k, e]) => e.look && e.look.k === 'human' && (set === 'boss') === !!e.boss).map(([k, e]) => MD.makeLook(e.look, k));
+const per = +(q.get('per') || 7), n0 = +(q.get('from') || 0), list = items.slice(n0, n0 + +(q.get('n') || 14)), rows = Math.ceil(list.length / per), gap = +(q.get('gap') || 1.25);
+list.forEach((m, i) => { m.position.set((i % per - (Math.min(per, list.length) - 1) / 2) * gap, 0, -Math.floor(i / per) * 2.6); m.position.y = Math.floor(i / per) * 1.4; m.rotation.y = yaw; if (q.get('pose')) MD.pose(m, q.get('pose')); sc.add(m); });
+const fl = mesh(new THREE.PlaneGeometry(60, 60).rotateX(-Math.PI / 2), { map: MD.T.grass() }); if (rows === 1) sc.add(fl);
+const d = +(q.get('d') || 7.5); cam.position.set(0, 1.4 + rows * .6, d + rows); cam.lookAt(0, rows > 1 ? 1.7 : 1.0, 0); refreshScene(sc);
+let f = 0; const loop = () => { render(sc, cam); if (++f < 5) requestAnimationFrame(loop); else document.title = 'ready'; }; loop();
+</script>
